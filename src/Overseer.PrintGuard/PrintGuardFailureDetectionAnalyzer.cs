@@ -16,7 +16,6 @@ public class PrintGuardFailureDetectionAnalyzer(PrintGuardModel model, IPrintGua
     _semaphore.Wait();
     try
     {
-      _log.Debug("Analyzing current frame...");
       var frame = cameraStreamer.GetProcessedFrame();
       if (frame == null || frame.Length == 0)
       {

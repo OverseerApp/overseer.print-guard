@@ -88,7 +88,6 @@ public class PrintGuardModel : IDisposable
 
   public float[] GetEmbedding(float[] normalizedImageData)
   {
-    _log.Debug("Getting embedding for processed frame...");
     // Ensure the session is initialized before using _inputName
     var session = _lazySession.Value;
 

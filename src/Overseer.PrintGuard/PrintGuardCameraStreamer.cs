@@ -7,12 +7,31 @@ namespace Overseer.PrintGuard;
 public class PrintGuardCameraStreamer : IPrintGuardCameraStreamer, IDisposable
 {
   private static readonly ILog _log = LogManager.GetLogger(typeof(PrintGuardCameraStreamer));
+  private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(10);
+  private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
+
   private VideoCapture? _capture;
   private Mat _latestFrame = new();
   private readonly Lock _frameLock = new();
+  private readonly Lock _captureLock = new();
   private bool _disposed;
+  private volatile bool _stopped;
+  private string? _url;
+  private DateTime _lastFrameReceivedAt;
+  private Timer? _reconnectMonitor;
+  private volatile bool _reconnecting;
 
   public void Start(string url)
+  {
+    _stopped = false;
+    _url = url;
+    _lastFrameReceivedAt = DateTime.UtcNow;
+
+    StartCapture(url);
+    _reconnectMonitor ??= new Timer(MonitorConnection, null, FrameTimeout, FrameTimeout);
+  }
+
+  private void StartCapture(string url)
   {
     var safeUrl = url;
     if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.UserInfo))
@@ -22,28 +41,98 @@ public class PrintGuardCameraStreamer : IPrintGuardCameraStreamer, IDisposable
     }
 
     _log.Info($"Starting camera streamer for URL: {safeUrl}");
-    _capture = new VideoCapture(url);
-    _capture.Set(CapProp.FourCC, VideoWriter.Fourcc('M', 'J', 'P', 'G'));
-    _capture.ImageGrabbed += (s, e) =>
+    var capture = new VideoCapture(url);
+    capture.Set(CapProp.FourCC, VideoWriter.Fourcc('M', 'J', 'P', 'G'));
+    capture.Set(CapProp.OpenTimeoutMsec, 10_000);
+    capture.Set(CapProp.ReadTimeoutMsec, 10_000);
+    capture.ImageGrabbed += OnImageGrabbed;
+
+    lock (_captureLock)
     {
+      if (_stopped)
+      {
+        capture.Dispose();
+        return;
+      }
+
+      _capture = capture;
+    }
+
+    capture.Start();
+  }
+
+  private void OnImageGrabbed(object? sender, EventArgs e)
+  {
+    lock (_captureLock)
+    {
+      if (_capture is null)
+        return;
+
       lock (_frameLock)
       {
-        // Grabs the frame into the Mat without blocking the main thread
-        _capture?.Retrieve(_latestFrame);
+        _capture.Retrieve(_latestFrame);
       }
-    };
+    }
 
-    _capture.Start();
+    _lastFrameReceivedAt = DateTime.UtcNow;
+  }
+
+  private void MonitorConnection(object? state)
+  {
+    if (_disposed || _stopped || _reconnecting || _url is null)
+      return;
+
+    if (DateTime.UtcNow - _lastFrameReceivedAt <= FrameTimeout)
+      return;
+
+    _reconnecting = true;
+    try
+    {
+      _log.Warn("No frames received within timeout. Attempting to reconnect...");
+      StopCapture();
+      Thread.Sleep(ReconnectDelay);
+
+      var url = _url;
+      if (!_disposed && !_stopped && url is not null)
+      {
+        _lastFrameReceivedAt = DateTime.UtcNow;
+        StartCapture(url);
+      }
+    }
+    catch (Exception ex)
+    {
+      _log.Error("Failed to reconnect camera stream.", ex);
+    }
+    finally
+    {
+      _reconnecting = false;
+    }
   }
 
   public void Stop()
   {
-    if (_capture != null)
+    _stopped = true;
+    _reconnectMonitor?.Dispose();
+    _reconnectMonitor = null;
+    _url = null;
+    StopCapture();
+  }
+
+  private void StopCapture()
+  {
+    VideoCapture? capture;
+    lock (_captureLock)
+    {
+      capture = _capture;
+      _capture = null;
+    }
+
+    if (capture is not null)
     {
       _log.Info("Stopping camera streamer.");
-      _capture.Stop();
-      _capture.Dispose();
-      _capture = null;
+      capture.ImageGrabbed -= OnImageGrabbed;
+      capture.Stop();
+      capture.Dispose();
     }
   }
 
@@ -87,12 +176,13 @@ public class PrintGuardCameraStreamer : IPrintGuardCameraStreamer, IDisposable
       return [];
     }
 
-    // 1. Define ImageNet constants
+    // Define constants
     float[] mean = [0.485f, 0.456f, 0.406f];
     float[] std = [0.229f, 0.224f, 0.225f];
     int targetSize = 256; // Resize to 256 first
     int cropSize = 224; // Then center crop to 224
 
+    // Convert to Grayscale
     using var grayFrame = new Mat();
     CvInvoke.CvtColor(frame, grayFrame, ColorConversion.Bgr2Gray);
 
