@@ -4,28 +4,21 @@ namespace Overseer.PrintGuard.Tests;
 
 public class PrintGuardFailureDetectionAnalyzerTests
 {
-  private readonly Mock<IHttpClientFactory> _mockHttpClientFactory;
-
-  public PrintGuardFailureDetectionAnalyzerTests()
-  {
-    var httpClient = new HttpClient();
-    _mockHttpClientFactory = new Mock<IHttpClientFactory>();
-    _mockHttpClientFactory.Setup(_ => _.CreateClient(It.IsAny<string>())).Returns(httpClient);
-  }
+  private readonly Func<HttpClient> _httpClientFactory = () => new HttpClient();
 
   [Fact]
-  public void ShouldDetectFailure()
+  public async Task ShouldDetectFailure()
   {
-    var analyzer = new PrintGuardFailureDetectionAnalyzer(
-      new PrintGuardModel(_mockHttpClientFactory.Object),
+    await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
+      new PrintGuardModel(_httpClientFactory),
       new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.fail.jpg")
     );
 
     FailureDetectionAnalysisResult? result = null;
     for (var i = 0; i < 30; i++)
     {
-      result = analyzer.Analyze();
-      if (result.IsFailureDetected)
+      result = await analyzer.AnalyzeAsync();
+      if (result?.IsFailureDetected == true)
       {
         break;
       }
@@ -36,18 +29,18 @@ public class PrintGuardFailureDetectionAnalyzerTests
   }
 
   [Fact]
-  public void ShouldNotDetectFailure()
+  public async Task ShouldNotDetectFailure()
   {
-    var analyzer = new PrintGuardFailureDetectionAnalyzer(
-      new PrintGuardModel(_mockHttpClientFactory.Object),
+    await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
+      new PrintGuardModel(_httpClientFactory),
       new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.pass.jpg")
     );
 
     FailureDetectionAnalysisResult? result = null;
     for (var i = 0; i < 30; i++)
     {
-      result = analyzer.Analyze();
-      if (result.IsFailureDetected)
+      result = await analyzer.AnalyzeAsync();
+      if (result?.IsFailureDetected == true)
       {
         break;
       }
@@ -58,23 +51,23 @@ public class PrintGuardFailureDetectionAnalyzerTests
   }
 
   [Fact(Skip = "Integration test: requires a physical camera at a hardcoded LAN address")]
-  public void ShouldConnectToStream()
+  public async Task ShouldConnectToStream()
   {
-    var analyzer = new PrintGuardFailureDetectionAnalyzer(new PrintGuardModel(_mockHttpClientFactory.Object), new PrintGuardCameraStreamer());
+    await using var analyzer = new PrintGuardFailureDetectionAnalyzer(new PrintGuardModel(_httpClientFactory), new PrintGuardCameraStreamer());
+
+    await analyzer.StartAsync("http://192.168.2.218:3031/video");
 
     FailureDetectionAnalysisResult? result = null;
-    analyzer.Start("http://192.168.2.218:3031/video");
-
     for (var i = 0; i < 30; i++)
     {
-      result = analyzer.Analyze();
-      if (result.IsFailureDetected)
+      result = await analyzer.AnalyzeAsync();
+      if (result?.IsFailureDetected == true)
       {
         break;
       }
     }
 
-    analyzer.Stop();
+    await analyzer.StopAsync();
     Assert.NotNull(result);
     Assert.True(result.IsFailureDetected);
   }

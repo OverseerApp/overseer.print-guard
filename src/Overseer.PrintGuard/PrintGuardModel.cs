@@ -11,11 +11,11 @@ public class PrintGuardModel : IDisposable
   private const string ModelFileName = "model.onnx";
   private const string OverseerDirectoryName = "overseer";
 
-  private readonly IHttpClientFactory _httpClientFactory;
+  private readonly Func<HttpClient> _httpClientFactory;
   private readonly Lazy<InferenceSession> _lazySession;
   private string? _inputName;
 
-  public PrintGuardModel(IHttpClientFactory httpClientFactory)
+  public PrintGuardModel(Func<HttpClient> httpClientFactory)
   {
     _httpClientFactory = httpClientFactory;
     _lazySession = new Lazy<InferenceSession>(InitializeSession, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -41,7 +41,7 @@ public class PrintGuardModel : IDisposable
     return Path.Combine(userDirectory, OverseerDirectoryName, ModelFileName);
   }
 
-  private static void EnsureModelDownloaded(string modelPath, IHttpClientFactory httpClientFactory)
+  private static void EnsureModelDownloaded(string modelPath, Func<HttpClient> httpClientFactory)
   {
     if (File.Exists(modelPath))
     {
@@ -56,7 +56,7 @@ public class PrintGuardModel : IDisposable
 
     try
     {
-      using var httpClient = httpClientFactory.CreateClient();
+      using var httpClient = httpClientFactory();
       httpClient.Timeout = TimeSpan.FromMinutes(10);
 
       using var request = new HttpRequestMessage(HttpMethod.Get, ModelUrl);
@@ -113,3 +113,4 @@ public class PrintGuardModel : IDisposable
     GC.SuppressFinalize(this);
   }
 }
+

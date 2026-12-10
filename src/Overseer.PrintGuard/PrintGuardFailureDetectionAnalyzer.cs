@@ -10,23 +10,18 @@ public class PrintGuardFailureDetectionAnalyzer(PrintGuardModel model, IPrintGua
   private readonly double _threshold = 0.7;
   private readonly Queue<FailureDetectionAnalysisResult> _history = new();
   private readonly SemaphoreSlim _semaphore = new(1, 1);
+  private bool _stopped = true;
 
-  public FailureDetectionAnalysisResult Analyze()
+  public async Task<FailureDetectionAnalysisResult?> AnalyzeAsync(CancellationToken cancellationToken = default)
   {
-    _semaphore.Wait();
+    await _semaphore.WaitAsync(cancellationToken);
     try
     {
       var frame = cameraStreamer.GetProcessedFrame();
       if (frame == null || frame.Length == 0)
       {
         _log.Warn("No frame data available from camera streamer yet. Waiting for stream.");
-        return new FailureDetectionAnalysisResult
-        {
-          IsFailureDetected = false,
-          ConfidenceScore = 0.0,
-          FailureReason = "Waiting",
-          Details = "Waiting for initial frame data from the camera stream.",
-        };
+        return null;
       }
 
       return AnalyzeFrame(frame);
@@ -135,15 +130,32 @@ public class PrintGuardFailureDetectionAnalyzer(PrintGuardModel model, IPrintGua
     };
   }
 
-  public void Start(string url)
+  public ValueTask StartAsync(string url, CancellationToken cancellationToken = default)
   {
     _log.Info("Starting failure detection analyzer.");
     cameraStreamer.Start(url);
+    _stopped = false;
+    return ValueTask.CompletedTask;
   }
 
-  public void Stop()
+  public ValueTask StopAsync(CancellationToken cancellationToken = default)
   {
+    if (_stopped)
+      return ValueTask.CompletedTask;
+
     _log.Info("Stopping failure detection analyzer.");
     cameraStreamer.Stop();
+    _stopped = true;
+    return ValueTask.CompletedTask;
+  }
+
+  public async ValueTask DisposeAsync()
+  {
+    await StopAsync();
+    if (cameraStreamer is IDisposable disposable)
+    {
+      disposable.Dispose();
+    }
+    _semaphore.Dispose();
   }
 }
