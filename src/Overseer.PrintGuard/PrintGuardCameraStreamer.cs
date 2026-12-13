@@ -13,13 +13,21 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
   private VideoCapture? _capture;
   private Mat _latestFrame = new();
   private readonly Lock _frameLock = new();
+
+  // Serializes publishing a capture against shutdown, so Stop() can never dispose a capture that is
+  // still being started, and Start() can never overwrite one a reconnect callback is publishing.
   private readonly Lock _captureLock = new();
   private bool _disposed;
   private volatile bool _stopped;
   private string? _url;
   private DateTime _lastFrameReceivedAt;
   private Timer? _reconnectMonitor;
-  private volatile bool _reconnecting;
+
+  // Bumped whenever capture is published or torn down outside a reconnect, so a callback that was
+  // already sleeping can tell its session was replaced and stand down.
+  private int _session;
+  private int _reconnectSession;
+  private readonly AutoResetEvent _reconnectDone = new(true);
 
   public void Start(string url)
   {
@@ -41,24 +49,49 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
     }
 
     _log.Info($"Starting camera streamer for URL: {safeUrl}");
-    var capture = new VideoCapture(url);
+
+    // The open and read timeouts are open-only OpenCV settings: applying them after the capture has
+    // been constructed has no effect, so they have to be supplied as open parameters.
+    var capture = new VideoCapture(
+      url,
+      VideoCapture.API.Any,
+      [
+        new Tuple<CapProp, int>(CapProp.OpenTimeoutMsec, (int)FrameTimeout.TotalMilliseconds),
+        new Tuple<CapProp, int>(CapProp.ReadTimeoutMsec, (int)FrameTimeout.TotalMilliseconds),
+      ]
+    );
     capture.Set(CapProp.FourCC, VideoWriter.Fourcc('M', 'J', 'P', 'G'));
-    capture.Set(CapProp.OpenTimeoutMsec, 10_000);
-    capture.Set(CapProp.ReadTimeoutMsec, 10_000);
     capture.ImageGrabbed += OnImageGrabbed;
 
-    lock (_captureLock)
+    try
     {
-      if (_stopped)
+      lock (_captureLock)
       {
-        capture.Dispose();
-        return;
+        if (_stopped)
+        {
+          capture.Dispose();
+          return;
+        }
+
+        // Never displace a capture another path just published; that would leave two grabbers running.
+        if (_capture is not null)
+        {
+          capture.Dispose();
+          return;
+        }
+
+        _capture = capture;
+        _session++;
       }
 
-      _capture = capture;
+      capture.Start();
     }
-
-    capture.Start();
+    catch (Exception ex)
+    {
+      capture.ImageGrabbed -= OnImageGrabbed;
+      capture.Dispose();
+      _log.Error("Failed to start camera streamer.", ex);
+    }
   }
 
   private void OnImageGrabbed(object? sender, EventArgs e)
@@ -79,25 +112,44 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
 
   private void MonitorConnection(object? state)
   {
-    if (_disposed || _stopped || _reconnecting || _url is null)
+    if (_disposed || _stopped || _url is null)
       return;
 
-    if (DateTime.UtcNow - _lastFrameReceivedAt <= FrameTimeout)
+    // Take the reconnect gate only once, and always release it in the finally below.
+    if (!_reconnectDone.WaitOne(0))
       return;
 
-    _reconnecting = true;
     try
     {
+      if (_disposed || _stopped)
+        return;
+
+      if (DateTime.UtcNow - _lastFrameReceivedAt <= FrameTimeout)
+        return;
+
+      var url = _url;
+      if (url is null)
+        return;
+
       _log.Warn("No frames received within timeout. Attempting to reconnect...");
+      lock (_captureLock)
+      {
+        _reconnectSession = _session;
+      }
+
       StopCapture();
       Thread.Sleep(ReconnectDelay);
 
-      var url = _url;
-      if (!_disposed && !_stopped && url is not null)
+      // If Stop()/Start() ran during the sleep, this callback's session is stale: publishing here
+      // would either restart a stopped stream or replace the capture the new session just opened.
+      lock (_captureLock)
       {
-        _lastFrameReceivedAt = DateTime.UtcNow;
-        StartCapture(url);
+        if (_disposed || _stopped || _session != _reconnectSession)
+          return;
       }
+
+      _lastFrameReceivedAt = DateTime.UtcNow;
+      StartCapture(url);
     }
     catch (Exception ex)
     {
@@ -105,15 +157,25 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
     }
     finally
     {
-      _reconnecting = false;
+      _reconnectDone.Set();
     }
   }
 
   public void Stop()
   {
     _stopped = true;
-    _reconnectMonitor?.Dispose();
-    _reconnectMonitor = null;
+
+    var monitor = Interlocked.Exchange(ref _reconnectMonitor, null);
+    if (monitor is not null)
+    {
+      // Dispose and wait so a reconnect callback that is mid-sleep finishes before the streamer is
+      // torn down; otherwise it wakes against the new _url and opens a second capture.
+      using var done = new ManualResetEvent(false);
+      monitor.Dispose(done);
+      done.WaitOne(TimeSpan.FromSeconds(30));
+      monitor.Dispose();
+    }
+
     _url = null;
     StopCapture();
   }
@@ -125,6 +187,16 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
     {
       capture = _capture;
       _capture = null;
+
+      // Drop the cached frame with the capture. Keeping it would let GetProcessedFrame replay the
+      // disconnected camera's last image, filling the analysis window with stale samples.
+      lock (_frameLock)
+      {
+        _latestFrame.Dispose();
+        _latestFrame = new Mat();
+      }
+
+      _session++;
     }
 
     if (capture is not null)
@@ -163,6 +235,9 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
   {
     lock (_frameLock)
     {
+      if (_latestFrame.IsEmpty)
+        return [];
+
       using var frame = _latestFrame.Clone();
       return PreprocessImage(frame);
     }

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Overseer.Server.Integration;
 using Overseer.Server.Integration.Automation;
 using Overseer.Server.Integration.Machines;
@@ -20,10 +21,17 @@ public sealed class PrintGuardPlugin : IOverseerPlugin
     return new PluginDescriptor(
       "overseer.print-guard",
       "PrintGuard",
-      typeof(PrintGuardPlugin).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
+      PluginVersion(),
       PluginCapabilities.FailureDetectionAnalyzer
     );
   }
+
+  // Releases may be prereleases ("2.1.0-beta.1"), which AssemblyVersion cannot represent, so the
+  // informational version is reported instead. Its "+commit" build metadata suffix is stripped.
+  static string PluginVersion() =>
+    typeof(PrintGuardPlugin).GetCustomAttribute<AssemblyInformationalVersionAttribute>() is { } info
+      ? info.InformationalVersion.Split('+')[0]
+      : "0.0.0";
 
   public ValueTask StartAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 
