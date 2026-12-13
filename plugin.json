@@ -1,0 +1,16 @@
+{
+  "id": "overseer.print-guard",
+  "name": "PrintGuard",
+  "author": "Overseer",
+  "description": "PrintGuard AI failure detection for Overseer.",
+  "license": "AGPL-3.0",
+  "githubRepository": "https://github.com/OverseerApp/overseer.print-guard",
+  "version": "2.0.1",
+  "entry": "Overseer.PrintGuard.dll",
+  "entryType": "Overseer.PrintGuard.PrintGuardPlugin",
+  "capabilities": "FailureDetectionAnalyzer",
+  "contract": {
+    "min": "2.0.0",
+    "max": "2"
+  }
+}

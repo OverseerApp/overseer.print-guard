@@ -1,23 +1,24 @@
-using log4net;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using Overseer.Server.Integration;
 
 namespace Overseer.PrintGuard;
 
 public class PrintGuardModel : IDisposable
 {
-  private static readonly ILog _log = LogManager.GetLogger(typeof(PrintGuardModel));
   private const string ModelUrl = "https://huggingface.co/oliverbravery/PrintGuard/resolve/main/model.onnx";
   private const string ModelFileName = "model.onnx";
   private const string OverseerDirectoryName = "overseer";
 
-  private readonly IHttpClientFactory _httpClientFactory;
+  private readonly Func<HttpClient> _httpClientFactory;
+  private readonly IPluginLogger _log;
   private readonly Lazy<InferenceSession> _lazySession;
   private string? _inputName;
 
-  public PrintGuardModel(IHttpClientFactory httpClientFactory)
+  public PrintGuardModel(Func<HttpClient> httpClientFactory, IPluginLogger log)
   {
     _httpClientFactory = httpClientFactory;
+    _log = log;
     _lazySession = new Lazy<InferenceSession>(InitializeSession, LazyThreadSafetyMode.ExecutionAndPublication);
   }
 
@@ -41,7 +42,7 @@ public class PrintGuardModel : IDisposable
     return Path.Combine(userDirectory, OverseerDirectoryName, ModelFileName);
   }
 
-  private static void EnsureModelDownloaded(string modelPath, IHttpClientFactory httpClientFactory)
+  private void EnsureModelDownloaded(string modelPath, Func<HttpClient> httpClientFactory)
   {
     if (File.Exists(modelPath))
     {
@@ -56,7 +57,7 @@ public class PrintGuardModel : IDisposable
 
     try
     {
-      using var httpClient = httpClientFactory.CreateClient();
+      using var httpClient = httpClientFactory();
       httpClient.Timeout = TimeSpan.FromMinutes(10);
 
       using var request = new HttpRequestMessage(HttpMethod.Get, ModelUrl);
@@ -88,7 +89,6 @@ public class PrintGuardModel : IDisposable
 
   public float[] GetEmbedding(float[] normalizedImageData)
   {
-    _log.Debug("Getting embedding for processed frame...");
     // Ensure the session is initialized before using _inputName
     var session = _lazySession.Value;
 
@@ -114,3 +114,4 @@ public class PrintGuardModel : IDisposable
     GC.SuppressFinalize(this);
   }
 }
+
