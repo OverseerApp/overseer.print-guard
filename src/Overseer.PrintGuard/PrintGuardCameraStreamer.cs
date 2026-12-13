@@ -132,12 +132,17 @@ public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStre
         return;
 
       _log.Warn("No frames received within timeout. Attempting to reconnect...");
+
+      StopCapture();
+
+      // Record the generation after this callback's own teardown, because StopCapture() advances it.
+      // Sampling it beforehand would make the check below always fail and leave the stream permanently
+      // disconnected. Anything that happens during the sleep below still advances the generation.
       lock (_captureLock)
       {
         _reconnectSession = _session;
       }
 
-      StopCapture();
       Thread.Sleep(ReconnectDelay);
 
       // If Stop()/Start() ran during the sleep, this callback's session is stale: publishing here

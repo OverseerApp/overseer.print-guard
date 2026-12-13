@@ -29,7 +29,7 @@ public sealed class PrintGuardPlugin : IOverseerPlugin
   // Releases may be prereleases ("2.1.0-beta.1"), which AssemblyVersion cannot represent, so the
   // informational version is reported instead. Its "+commit" build metadata suffix is stripped.
   static string PluginVersion() =>
-    typeof(PrintGuardPlugin).GetCustomAttribute<AssemblyInformationalVersionAttribute>() is { } info
+    typeof(PrintGuardPlugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>() is { } info
       ? info.InformationalVersion.Split('+')[0]
       : "0.0.0";
 
