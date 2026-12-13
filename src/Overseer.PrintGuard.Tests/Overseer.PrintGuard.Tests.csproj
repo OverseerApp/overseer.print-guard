@@ -23,13 +23,13 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.2" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.2" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.2" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Overseer.PrintGuard\Overseer.PrintGuard.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Resources\fail.jpg" />
-    <EmbeddedResource Include="Resources\pass.jpg" />
+    <!-- 224x224 grayscale pixels produced from the JPEGs by the original test preprocessing. -->
+    <EmbeddedResource Include="Resources\fail.gray" />
+    <EmbeddedResource Include="Resources\pass.gray" />
   </ItemGroup>
 </Project>

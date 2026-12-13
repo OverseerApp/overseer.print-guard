@@ -11,7 +11,7 @@ public class PrintGuardFailureDetectionAnalyzerTests
   {
     await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
       new PrintGuardModel(_httpClientFactory),
-      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.fail.jpg")
+      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.fail.gray")
     );
 
     FailureDetectionAnalysisResult? result = null;
@@ -33,7 +33,7 @@ public class PrintGuardFailureDetectionAnalyzerTests
   {
     await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
       new PrintGuardModel(_httpClientFactory),
-      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.pass.jpg")
+      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.pass.gray")
     );
 
     FailureDetectionAnalysisResult? result = null;
@@ -48,6 +48,26 @@ public class PrintGuardFailureDetectionAnalyzerTests
 
     Assert.NotNull(result);
     Assert.False(result.IsFailureDetected);
+  }
+
+  [Theory]
+  [InlineData("fail", 80)]
+  [InlineData("pass", 121)]
+  public void ShouldLoadNormalizedFrame(string fixture, byte firstPixel)
+  {
+    var frame = new FakeCameraStreamer($"Overseer.PrintGuard.Tests.Resources.{fixture}.gray").GetProcessedFrame();
+
+    Assert.Equal(3 * 224 * 224, frame.Length);
+    Assert.Equal((firstPixel / 255.0f - 0.485f) / 0.229f, frame[0]);
+    Assert.Equal((firstPixel / 255.0f - 0.456f) / 0.224f, frame[224 * 224]);
+    Assert.Equal((firstPixel / 255.0f - 0.406f) / 0.225f, frame[2 * 224 * 224]);
+  }
+
+  [Fact]
+  public void ShouldRejectMissingFrame()
+  {
+    var streamer = new FakeCameraStreamer("missing.gray");
+    Assert.Throws<FileNotFoundException>(() => streamer.GetProcessedFrame());
   }
 
   [Fact(Skip = "Integration test: requires a physical camera at a hardcoded LAN address")]
