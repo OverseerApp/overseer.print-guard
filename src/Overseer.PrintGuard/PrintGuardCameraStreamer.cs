@@ -1,12 +1,12 @@
 using Emgu.CV;
 using Emgu.CV.CvEnum;
-using log4net;
+using Overseer.Server.Integration;
 
 namespace Overseer.PrintGuard;
 
-public class PrintGuardCameraStreamer : IPrintGuardCameraStreamer, IDisposable
+public class PrintGuardCameraStreamer(IPluginLogger log) : IPrintGuardCameraStreamer, IDisposable
 {
-  private static readonly ILog _log = LogManager.GetLogger(typeof(PrintGuardCameraStreamer));
+  private readonly IPluginLogger _log = log;
   private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(10);
   private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
 
@@ -168,7 +168,7 @@ public class PrintGuardCameraStreamer : IPrintGuardCameraStreamer, IDisposable
     }
   }
 
-  public static float[] PreprocessImage(Mat frame)
+  public float[] PreprocessImage(Mat frame)
   {
     if (frame.IsEmpty)
     {

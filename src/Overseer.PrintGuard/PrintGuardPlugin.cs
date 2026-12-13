@@ -39,8 +39,8 @@ public sealed class PrintGuardPlugin : IOverseerPlugin
   {
     // The ONNX inference session is expensive to create and stateless between analyses, so one
     // model instance is shared by every analyzer this plugin hands out.
-    _model ??= new PrintGuardModel(() => _context.CreateHttpClient("print-guard"));
-    return new PrintGuardFailureDetectionAnalyzer(_model, new PrintGuardCameraStreamer());
+    _model ??= new PrintGuardModel(() => _context.CreateHttpClient("print-guard"), _context.Logs);
+    return new PrintGuardFailureDetectionAnalyzer(_model, new PrintGuardCameraStreamer(_context.Logs), _context.Logs);
   }
 
   public async ValueTask DisposeAsync()

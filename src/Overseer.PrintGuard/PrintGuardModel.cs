@@ -1,23 +1,24 @@
-using log4net;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using Overseer.Server.Integration;
 
 namespace Overseer.PrintGuard;
 
 public class PrintGuardModel : IDisposable
 {
-  private static readonly ILog _log = LogManager.GetLogger(typeof(PrintGuardModel));
   private const string ModelUrl = "https://huggingface.co/oliverbravery/PrintGuard/resolve/main/model.onnx";
   private const string ModelFileName = "model.onnx";
   private const string OverseerDirectoryName = "overseer";
 
   private readonly Func<HttpClient> _httpClientFactory;
+  private readonly IPluginLogger _log;
   private readonly Lazy<InferenceSession> _lazySession;
   private string? _inputName;
 
-  public PrintGuardModel(Func<HttpClient> httpClientFactory)
+  public PrintGuardModel(Func<HttpClient> httpClientFactory, IPluginLogger log)
   {
     _httpClientFactory = httpClientFactory;
+    _log = log;
     _lazySession = new Lazy<InferenceSession>(InitializeSession, LazyThreadSafetyMode.ExecutionAndPublication);
   }
 
@@ -41,7 +42,7 @@ public class PrintGuardModel : IDisposable
     return Path.Combine(userDirectory, OverseerDirectoryName, ModelFileName);
   }
 
-  private static void EnsureModelDownloaded(string modelPath, Func<HttpClient> httpClientFactory)
+  private void EnsureModelDownloaded(string modelPath, Func<HttpClient> httpClientFactory)
   {
     if (File.Exists(modelPath))
     {

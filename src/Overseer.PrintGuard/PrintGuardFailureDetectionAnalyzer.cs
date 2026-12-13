@@ -1,11 +1,12 @@
-using log4net;
+using Overseer.Server.Integration;
 using Overseer.Server.Integration.Automation;
 
 namespace Overseer.PrintGuard;
 
-public class PrintGuardFailureDetectionAnalyzer(PrintGuardModel model, IPrintGuardCameraStreamer cameraStreamer) : IFailureDetectionAnalyzer
+public class PrintGuardFailureDetectionAnalyzer(PrintGuardModel model, IPrintGuardCameraStreamer cameraStreamer, IPluginLogger log)
+  : IFailureDetectionAnalyzer
 {
-  private static readonly ILog _log = LogManager.GetLogger(typeof(PrintGuardFailureDetectionAnalyzer));
+  private readonly IPluginLogger _log = log;
   private readonly int _windowSize = 20;
   private readonly double _threshold = 0.7;
   private readonly Queue<FailureDetectionAnalysisResult> _history = new();

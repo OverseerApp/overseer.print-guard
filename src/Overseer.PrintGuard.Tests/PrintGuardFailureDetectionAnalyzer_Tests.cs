@@ -1,3 +1,4 @@
+using Overseer.Server.Integration;
 using Overseer.Server.Integration.Automation;
 
 namespace Overseer.PrintGuard.Tests;
@@ -5,13 +6,15 @@ namespace Overseer.PrintGuard.Tests;
 public class PrintGuardFailureDetectionAnalyzerTests
 {
   private readonly Func<HttpClient> _httpClientFactory = () => new HttpClient();
+  private readonly IPluginLogger _log = Mock.Of<IPluginLogger>();
 
   [Fact]
   public async Task ShouldDetectFailure()
   {
     await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
-      new PrintGuardModel(_httpClientFactory),
-      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.fail.gray")
+      new PrintGuardModel(_httpClientFactory, _log),
+      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.fail.gray"),
+      _log
     );
 
     FailureDetectionAnalysisResult? result = null;
@@ -32,8 +35,9 @@ public class PrintGuardFailureDetectionAnalyzerTests
   public async Task ShouldNotDetectFailure()
   {
     await using var analyzer = new PrintGuardFailureDetectionAnalyzer(
-      new PrintGuardModel(_httpClientFactory),
-      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.pass.gray")
+      new PrintGuardModel(_httpClientFactory, _log),
+      new FakeCameraStreamer("Overseer.PrintGuard.Tests.Resources.pass.gray"),
+      _log
     );
 
     FailureDetectionAnalysisResult? result = null;
@@ -73,7 +77,7 @@ public class PrintGuardFailureDetectionAnalyzerTests
   [Fact(Skip = "Integration test: requires a physical camera at a hardcoded LAN address")]
   public async Task ShouldConnectToStream()
   {
-    await using var analyzer = new PrintGuardFailureDetectionAnalyzer(new PrintGuardModel(_httpClientFactory), new PrintGuardCameraStreamer());
+    await using var analyzer = new PrintGuardFailureDetectionAnalyzer(new PrintGuardModel(_httpClientFactory, _log), new PrintGuardCameraStreamer(_log), _log);
 
     await analyzer.StartAsync("http://192.168.2.218:3031/video");
 
